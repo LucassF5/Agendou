@@ -56,6 +56,24 @@ struct ReadOnlyStoreTests {
         #expect(try migrated.mainContext.fetch(FetchDescriptor<ShiftCategory>()).map(\.name) == ["UTI"])
     }
 
+    /// The widget may refresh between the update and the first time the updated app is opened.
+    @Test func aVersionTwoStoreIsLeftForTheAppToMigrate() throws {
+        let url = URL.temporaryDirectory.appending(path: "agendou-v2-\(UUID()).store")
+        do {
+            let schema = Schema(versionedSchema: AgendouSchemaV2.self)
+            let v2 = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
+            v2.mainContext.insert(AgendouSchemaV2.ShiftCategory(name: "UTI", colorKey: "teal", createdAt: .now))
+            try v2.mainContext.save()
+        }
+        let before = try StoreFiles(closedAt: url)
+
+        #expect(throws: (any Error).self) { try AgendouContainer.makeReadOnly(at: url) }
+
+        #expect(try StoreFiles(closedAt: url) == before)
+        let migrated = try AgendouContainer.make(at: url)
+        #expect(try migrated.mainContext.fetch(FetchDescriptor<ShiftCategory>()).map(\.name) == ["UTI"])
+    }
+
     /// A current-schema store with one category, written through the app's read-write container.
     private func storeWithOneCategory() throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "agendou-\(UUID()).store")

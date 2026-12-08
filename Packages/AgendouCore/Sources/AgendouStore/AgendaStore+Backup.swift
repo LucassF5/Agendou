@@ -19,7 +19,8 @@ extension AgendaStore {
             exportedAt: Date(epochSeconds: now),
             categories: categories.map {
                 .init(
-                    id: $0.id, name: $0.name, colorKey: $0.colorKey, archivedAt: $0.archivedAt, createdAt: $0.createdAt)
+                    id: $0.id, name: $0.name, colorKey: $0.colorKey, archivedAt: $0.archivedAt, createdAt: $0.createdAt,
+                    defaultStartMinute: $0.defaultStartMinute, defaultDurationMinutes: $0.defaultDurationMinutes)
             },
             schedules: schedules.compactMap { schedule in
                 schedule.category.map {
@@ -58,6 +59,8 @@ extension AgendaStore {
             let category = ShiftCategory(
                 id: record.id, name: record.name, colorKey: record.colorKey,
                 archivedAt: record.archivedAt.map(normalized), createdAt: normalized(record.createdAt))
+            category.defaultStartMinute = record.defaultStartMinute
+            category.defaultDurationMinutes = record.defaultDurationMinutes
             context.insert(category)
             categories[record.id] = category
         }

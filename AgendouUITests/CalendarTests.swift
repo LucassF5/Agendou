@@ -168,4 +168,70 @@ final class CalendarTests: XCTestCase {
         let one = app.calendarCell(WorkplaceCalendar.nextShiftDay(plusDays: 2))
         XCTAssertTrue(app.cellShowsDots(one), "day with UTI only")
     }
+
+    /// Regression: night shifts marked by hand came out as 07:00 – 19:00 when the next month was marked.
+    @MainActor
+    func testMarksEveryMonthAtThePlacesUsualTime() {
+        let app = XCUIApplication.agendou()
+        app.launch()
+        app.tabBars.buttons["Escalas"].tap()
+        app.buttons["category.row.Extra"].tap()
+        app.buttons["Editar"].tap()
+        app.setStartHour("19", from: "07:00")
+        snapshot(app, "usual-time-edit")
+        app.buttons["category.save"].tap()
+        XCTAssertTrue(app.buttons["category.save"].waitForNonExistence(timeout: 5))
+
+        let night = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS '19:00 – 07:00 (+1)'")
+        ).firstMatch
+        app.tabBars.buttons["Calendário"].tap()
+        app.buttons["calendar.addShifts"].tap()
+        XCTAssertTrue(night.waitForExistence(timeout: 5), "usual time offered")
+        app.pickDaysOfNextMonth([10])
+        app.buttons["addShifts.save"].tap()
+        XCTAssertTrue(app.buttons["addShifts.save"].waitForNonExistence(timeout: 5))
+
+        // Next month: the "+" still offers the night shift, and what is saved is a night shift.
+        app.buttons["DatePicker.NextMonth"].tap()
+        app.buttons["calendar.addShifts"].tap()
+        XCTAssertTrue(night.waitForExistence(timeout: 5), "usual time offered next month")
+        snapshot(app, "usual-time-next-month")
+        app.buttons["Cancelar"].tap()
+        app.openMarkedDay(10)
+        let row = app.descendants(matching: .any)["shift.Extra"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("19:00 – 07:00 (+1)"), row.label)
+        snapshot(app, "usual-time-day")
+    }
+
+    @MainActor
+    func testANewPlaceWithoutScheduleKeepsItsUsualTime() {
+        let app = XCUIApplication.agendou()
+        app.launch()
+        app.tabBars.buttons["Escalas"].tap()
+        app.buttons["Novo local"].tap()
+        let field = app.textFields["category.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("PS")
+        app.switches["category.hasSchedule"].revealed(in: app).switches.firstMatch.tap()
+        app.swipeUp()
+        app.setStartHour("19", from: "07:00")
+        snapshot(app, "usual-time-new-place")
+        app.buttons["category.save"].tap()
+        XCTAssertTrue(app.buttons["category.row.PS"].waitForExistence(timeout: 5))
+
+        // The "+" opens on "Extra" (07:00); switching the place brings its usual time.
+        app.tabBars.buttons["Calendário"].tap()
+        app.buttons["calendar.addShifts"].tap()
+        let place = app.buttons["addShifts.category"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        place.tap()
+        app.buttons["PS"].tap()
+        let night = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS '19:00 – 07:00 (+1)'")
+        ).firstMatch
+        XCTAssertTrue(night.waitForExistence(timeout: 5))
+    }
 }

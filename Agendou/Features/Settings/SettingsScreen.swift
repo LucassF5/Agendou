@@ -170,7 +170,8 @@ extension AgendaImportError {
         case .unsupportedVersion:
             String(
                 localized: "Este backup foi feito por uma versão mais nova do Agendou. Atualize o app para importar.")
-        case .duplicateID, .unknownCategory, .invalidSchedule, .overlappingSchedules, .invalidOverride,
+        case .duplicateID, .invalidDefaultTime, .unknownCategory, .invalidSchedule, .overlappingSchedules,
+            .invalidOverride,
             .duplicateOverride, .invalidDayNote:
             String(localized: "O backup tem dados inconsistentes e não foi importado. Nada foi alterado.")
         }

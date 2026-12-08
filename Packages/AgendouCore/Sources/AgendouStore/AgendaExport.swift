@@ -4,8 +4,9 @@ import Foundation
 /// The backup file: the stored state only, never computed occurrences. Instants are ISO 8601 UTC
 /// without fractional seconds.
 public struct AgendaExport: Codable, Equatable, Sendable {
-    /// 2 added `repeatsUntil` to schedules; version 1 files still import, without periods.
-    public static let currentSchemaVersion = 2
+    /// 2 added `repeatsUntil` to schedules and 3 the usual shift time to categories; older files still
+    /// import, without them.
+    public static let currentSchemaVersion = 3
 
     public struct CategoryRecord: Codable, Equatable, Sendable {
         public var id: UUID
@@ -13,6 +14,9 @@ public struct AgendaExport: Codable, Equatable, Sendable {
         public var colorKey: String
         public var archivedAt: Date?
         public var createdAt: Date
+        /// Usual shift time; both absent before version 3.
+        public var defaultStartMinute: Int?
+        public var defaultDurationMinutes: Int?
     }
 
     public struct ScheduleRecord: Codable, Equatable, Sendable {
@@ -95,6 +99,16 @@ public struct AgendaExport: Codable, Equatable, Sendable {
             unique(dayNotes.map(\.id))
         else { throw AgendaImportError.duplicateID }
 
+        for category in categories {
+            switch (category.defaultStartMinute, category.defaultDurationMinutes) {
+            case (nil, nil): continue
+            case (let start?, let duration?)
+            where DefaultShiftTime(startMinute: start, durationMinutes: duration).isValid:
+                continue
+            default: throw AgendaImportError.invalidDefaultTime
+            }
+        }
+
         let categoryIDs = Set(categories.map(\.id))
         guard schedules.allSatisfy({ categoryIDs.contains($0.categoryId) }),
             overrides.allSatisfy({ categoryIDs.contains($0.categoryId) })
@@ -140,6 +154,7 @@ public enum AgendaImportError: Error, Equatable, Sendable {
     case unreadable
     case unsupportedVersion(Int)
     case duplicateID
+    case invalidDefaultTime
     case unknownCategory
     case invalidSchedule
     case overlappingSchedules
