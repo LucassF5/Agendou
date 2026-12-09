@@ -16,15 +16,16 @@ struct PeriodTests {
         return (agenda, category)
     }
 
-    @Test func storesTheEndCountedFromTheAnchorMonth() throws {
+    @Test func storesTheEndCountedFromTheAnchorDay() throws {
         let (agenda, category) = try agendaWith12x36(anchor: at(2026, 10, 5, 7), period: .months(1))
-        #expect(agenda.store.openSchedule(of: category)?.repeatsUntil == at(2026, 11, 1, 0))
+        #expect(agenda.store.openSchedule(of: category)?.repeatsUntil == at(2026, 11, 5, 0))
     }
 
     @Test func shiftsStopAtTheEnd() throws {
         let (agenda, _) = try agendaWith12x36(anchor: at(2026, 10, 5, 7), period: .months(1))
         #expect(agenda.month(2026, 10).occurrences.count == 14)  // Oct 5, 7, ..., 31
-        #expect(agenda.month(2026, 11).occurrences.isEmpty)
+        let november = agenda.month(2026, 11).occurrences.map(\.startsAt)
+        #expect(november == [at(2026, 11, 2, 7), at(2026, 11, 4, 7)].map(\.epochSeconds))  // through Nov 4
     }
 
     @Test func aShiftStartingOnTheLastDayCountsWhole() throws {
@@ -34,10 +35,11 @@ struct PeriodTests {
         #expect(last.endsAt == at(2026, 11, 1, 7).epochSeconds)
     }
 
-    @Test func shortPeriodEndsTheSameMonth() throws {
+    /// Counting calendar months gave an anchor on the last day of a month a one-day period.
+    @Test func anAnchorOnTheLastDayOfAMonthGetsAWholeMonth() throws {
         let (agenda, category) = try agendaWith12x36(anchor: at(2026, 9, 30, 7), period: .months(1))
-        #expect(agenda.store.openSchedule(of: category)?.repeatsUntil == at(2026, 10, 1, 0))
-        #expect(agenda.month(2026, 10).occurrences.isEmpty)
+        #expect(agenda.store.openSchedule(of: category)?.repeatsUntil == at(2026, 10, 30, 0))
+        #expect(agenda.month(2026, 10).occurrences.count == 14)  // Oct 2, 4, ..., 28
     }
 
     @Test func rejectsAnEndBeforeTheAnchor() throws {
@@ -55,24 +57,33 @@ struct PeriodTests {
         let october = agenda.month(2026, 10)
         let schedule = try #require(agenda.store.openSchedule(of: category))
 
-        #expect(agenda.store.renewalStart(of: schedule) == CivilDate(year: 2026, month: 11, day: 1))
+        #expect(agenda.store.renewalStart(of: schedule) == CivilDate(year: 2026, month: 11, day: 5))
         try agenda.store.renewSchedule(schedule, period: .months(1))
 
-        #expect(schedule.repeatsUntil == at(2026, 12, 1, 0))
+        #expect(schedule.repeatsUntil == at(2026, 12, 5, 0))
+        #expect(agenda.store.schedules(of: category).count == 1)
         #expect(agenda.month(2026, 10) == october)
-        #expect(agenda.month(2026, 11).occurrences.first?.startsAt == at(2026, 11, 2, 7).epochSeconds)
+        #expect(agenda.month(2026, 11).occurrences.count == 15)  // Nov 2, 4, ..., 30
     }
 
-    @Test func renewingAfterItEndedFillsTheGap() throws {
+    /// Owner's decision (QA review): renewing after the end counts from today and leaves the days between
+    /// the old end and today without shifts. It used to continue from the old end and fill that gap.
+    @Test func renewingAfterItEndedStartsTodayAndLeavesTheGapEmpty() throws {
         let (agenda, category) = try agendaWith12x36(anchor: at(2026, 10, 5, 7), period: .months(1))
         agenda.now = at(2027, 1, 10, 12)
         let schedule = try #require(agenda.store.openSchedule(of: category))
-        #expect(agenda.month(2026, 12).occurrences.isEmpty)
+        #expect(agenda.store.renewalStart(of: schedule) == CivilDate(year: 2027, month: 1, day: 10))
 
         try agenda.store.renewSchedule(schedule, period: .months(3))
 
-        #expect(schedule.repeatsUntil == at(2027, 2, 1, 0))
-        #expect(!agenda.month(2026, 12).occurrences.isEmpty)
+        let renewed = try #require(agenda.store.openSchedule(of: category))
+        #expect(renewed.repeatsUntil == at(2027, 4, 10, 0))
+        #expect(schedule.repeatsUntil == at(2026, 11, 5, 0))
+        #expect(agenda.month(2026, 12).occurrences.isEmpty)
+        #expect(agenda.month(2026, 11).occurrences.last?.startsAt == at(2026, 11, 4, 7).epochSeconds)
+        // Same phase as before: Jan 10 is an off day, Jan 11 a shift day.
+        #expect(agenda.month(2027, 1).occurrences.first?.startsAt == at(2027, 1, 11, 7).epochSeconds)
+        #expect(agenda.store.schedulesNeedingRenewal().isEmpty)
     }
 
     @Test func renewingMustGoPastTheCurrentEnd() throws {
@@ -90,7 +101,7 @@ struct PeriodTests {
         let schedule = try #require(agenda.store.openSchedule(of: category))
         #expect(!agenda.store.isEditable(schedule))
         try agenda.store.renewSchedule(schedule, period: .months(1))
-        #expect(schedule.repeatsUntil == at(2026, 12, 1, 0))
+        #expect(schedule.repeatsUntil == at(2026, 12, 1, 0))  // Nov 1 + 1 month
     }
 
     @Test func changingKeepsThePreviousPeriodAndDeletingTheChangeRestoresIt() throws {
@@ -101,7 +112,7 @@ struct PeriodTests {
             period: .months(1))
 
         #expect(old.repeatsUntil == at(2027, 1, 1, 0))
-        #expect(new.repeatsUntil == at(2026, 11, 1, 0))
+        #expect(new.repeatsUntil == at(2026, 11, 20, 0))
 
         try agenda.store.deleteSchedule(new)
         #expect(old.endsAt == nil)
@@ -116,14 +127,15 @@ struct PeriodTests {
 
     @Test func listsSchedulesEndingWithinAWeekOrAlreadyEnded() throws {
         let agenda = TestAgenda(now: at(2026, 10, 25, 6))
+        // Through Oct 31: within 7 days.
         let soon = try agenda.store.createCategory(name: "Soon", color: .teal)
         try agenda.store.startFirstSchedule(
             for: soon, workSeconds: 12 * hour, restSeconds: 36 * hour, anchorAt: at(2026, 10, 25, 7),
-            startsAt: at(2026, 10, 25, 7), period: .months(1))  // ends Oct 31: within 7 days
+            startsAt: at(2026, 10, 25, 7), period: .through(CivilDate(year: 2026, month: 10, day: 31)))
         let later = try agenda.store.createCategory(name: "Later", color: .teal)
         try agenda.store.startFirstSchedule(
             for: later, workSeconds: 12 * hour, restSeconds: 36 * hour, anchorAt: at(2026, 10, 25, 7),
-            startsAt: at(2026, 10, 25, 7), period: .months(2))
+            startsAt: at(2026, 10, 25, 7), period: .months(2))  // through Dec 24
         let archived = try agenda.store.createCategory(name: "Archived", color: .teal)
         try agenda.store.startFirstSchedule(
             for: archived, workSeconds: 12 * hour, restSeconds: 36 * hour, anchorAt: at(2026, 10, 25, 7),
@@ -141,7 +153,7 @@ struct PeriodTests {
         try agenda.store.correctSchedule(
             schedule, workSeconds: 12 * hour, restSeconds: 36 * hour, anchorAt: at(2026, 11, 2, 7),
             startsAt: at(2026, 11, 2, 7), period: .months(1))
-        #expect(schedule.repeatsUntil == at(2026, 12, 1, 0))
+        #expect(schedule.repeatsUntil == at(2026, 12, 2, 0))
     }
 
     @Test func versionsWithoutPeriodRepeatWithoutEnd() throws {

@@ -145,6 +145,7 @@ public struct AgendaExport: Codable, Equatable, Sendable {
                 throw AgendaImportError.invalidDayNote
             }
         }
+        try validateLimits()
     }
 }
 

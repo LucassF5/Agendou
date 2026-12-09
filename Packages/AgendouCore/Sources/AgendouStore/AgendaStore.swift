@@ -95,7 +95,7 @@ public final class AgendaStore {
     }
 
     /// First version of a category. `startsAt` ("desde quando") may go back and fill the past, but never
-    /// past the anchor. The period counts from the anchor's month, so going back does not use it up.
+    /// past the anchor. The period counts from the anchor's day, so going back does not use it up.
     @discardableResult
     public func startFirstSchedule(
         for category: ShiftCategory, workSeconds: Int, restSeconds: Int, anchorAt: Date, startsAt: Date,
@@ -119,7 +119,8 @@ public final class AgendaStore {
     }
 
     /// "Mudei de escala": the new version starts at the new anchor, never in the past, and closes the
-    /// open one at that instant.
+    /// open one at that instant. Cancellations and adjustments of future shifts are discarded (see
+    /// `adjustmentsLost`); extras marked by hand stay.
     @discardableResult
     public func changeSchedule(
         for category: ShiftCategory, workSeconds: Int, restSeconds: Int, anchorAt: Date, period: RepeatPeriod
@@ -132,6 +133,10 @@ public final class AgendaStore {
         guard anchor > open.startsAt.epochSeconds else { throw AgendaError.anchorNotAfterCurrentStart }
         let end = try periodEnd(period, anchor: anchor)
 
+        // Shifts before the new anchor still belong to the old rotation: their cancellations stay.
+        for override in overridesLost(in: category, from: max(now, anchor)).overrides {
+            context.delete(override)
+        }
         open.endsAt = Date(epochSeconds: anchor)
         let schedule = CategorySchedule(
             category: category, workSeconds: workSeconds, restSeconds: restSeconds,
@@ -153,7 +158,8 @@ public final class AgendaStore {
 
     /// Fixes a mistake in the open version. For the first version `startsAt` is the "desde quando";
     /// after a change the version starts at its anchor, and the previous one follows it. The previous
-    /// version's history up to the earlier of now and the original anchor never changes.
+    /// version's history up to the earlier of now and the original anchor never changes. Cancellations and
+    /// adjustments of future shifts are discarded, as in `changeSchedule`.
     public func correctSchedule(
         _ schedule: CategorySchedule, workSeconds: Int, restSeconds: Int, anchorAt: Date, startsAt: Date?,
         period: RepeatPeriod
@@ -164,15 +170,26 @@ public final class AgendaStore {
         let anchor = anchorAt.epochSeconds
         let end = try periodEnd(period, anchor: anchor)
 
-        if let previous = previousSchedule(of: schedule) {
+        let previous = previousSchedule(of: schedule)
+        if let previous {
             guard anchor >= min(now, schedule.anchorAt.epochSeconds) else { throw AgendaError.anchorInPast }
             guard anchor > previous.startsAt.epochSeconds else { throw AgendaError.anchorNotAfterCurrentStart }
+        } else {
+            guard (startsAt ?? anchorAt).epochSeconds <= anchor else { throw AgendaError.startsAfterAnchor }
+        }
+        if let category = schedule.category,
+            let threshold = correctionThreshold(
+                schedule, workSeconds: workSeconds, restSeconds: restSeconds, anchor: anchor)
+        {
+            for override in overridesLost(in: category, from: threshold).overrides {
+                context.delete(override)
+            }
+        }
+        if let previous {
             previous.endsAt = Date(epochSeconds: anchor)
             schedule.startsAt = Date(epochSeconds: anchor)
         } else {
-            let start = (startsAt ?? anchorAt).epochSeconds
-            guard start <= anchor else { throw AgendaError.startsAfterAnchor }
-            schedule.startsAt = Date(epochSeconds: start)
+            schedule.startsAt = Date(epochSeconds: (startsAt ?? anchorAt).epochSeconds)
         }
         schedule.workSeconds = workSeconds
         schedule.restSeconds = restSeconds
@@ -181,10 +198,91 @@ public final class AgendaStore {
         try save()
     }
 
-    /// Deletes an editable version and reopens the previous one, if any.
+    /// What `changeSchedule` (`isChange`) or `correctSchedule` (not) to `anchorAt` would discard in
+    /// `category`, for the warning shown before. Read-only. For a correction, `workSeconds` and
+    /// `restSeconds` are the corrected rotation (`nil`: unchanged); the same rotation in the same phase
+    /// discards nothing.
+    public func adjustmentsLost(
+        in category: ShiftCategory, anchorAt: Date, isChange: Bool, workSeconds: Int? = nil, restSeconds: Int? = nil
+    ) -> AdjustmentsLost {
+        let anchor = anchorAt.epochSeconds
+        let threshold: Int64?
+        if isChange {
+            threshold = max(now, anchor)
+        } else if let open = openSchedule(of: category) {
+            threshold = correctionThreshold(
+                open, workSeconds: workSeconds ?? open.workSeconds, restSeconds: restSeconds ?? open.restSeconds,
+                anchor: anchor)
+        } else {
+            threshold = nil
+        }
+        guard let threshold else { return AdjustmentsLost(cancellations: 0, adjustedExtras: 0) }
+        let lost = overridesLost(in: category, from: threshold)
+        return AdjustmentsLost(cancellations: lost.cancellations, adjustedExtras: lost.adjustments)
+    }
+
+    /// Where a correction of `schedule` starts discarding, or `nil` when the rotation keeps its lengths
+    /// and phase (only the period or "desde quando" changed): then every shift stays where it was.
+    private func correctionThreshold(_ schedule: CategorySchedule, workSeconds: Int, restSeconds: Int, anchor: Int64)
+        -> Int64?
+    {
+        let oldAnchor = schedule.anchorAt.epochSeconds
+        let cycle = Int64(workSeconds + restSeconds)
+        let samePhase = cycle > 0 && (anchor - oldAnchor) % cycle == 0
+        if workSeconds == schedule.workSeconds, restSeconds == schedule.restSeconds, samePhase { return nil }
+        return max(now, min(oldAnchor, anchor))
+    }
+
+    /// What a new rotation from `threshold` on discards in `category` (see `overridesLost(in:where:)`).
+    func overridesLost(in category: ShiftCategory, from threshold: Int64)
+        -> (overrides: [ShiftOverride], cancellations: Int, adjustments: Int)
+    {
+        overridesLost(in: category) { $0 >= threshold }
+    }
+
+    /// Cancellations whose shift start passes `goes`, and both halves of each adjustment
+    /// (`ScheduleEngine.adjustments`) whose replaced shift's start passes it: an adjustment goes whole or
+    /// stays whole, wherever its extra was moved. Extras marked by hand always stay. `cancellations` counts
+    /// the cancellations outside adjustments; `adjustments` the pairs.
+    func overridesLost(in category: ShiftCategory, where goes: (Int64) -> Bool)
+        -> (overrides: [ShiftOverride], cancellations: Int, adjustments: Int)
+    {
+        let (schedules, overrides) = engineInput()
+        let byID = Dictionary(category.overrides.map { ($0.id, $0) }) { first, _ in first }
+        var lost: [ShiftOverride] = []
+        var paired: Set<UUID> = []
+        var adjustments = 0
+        for adjustment in ScheduleEngine.adjustments(schedules: schedules, overrides: overrides) {
+            guard let cancellation = byID[adjustment.cancellationID] else { continue }
+            paired.insert(cancellation.id)
+            guard goes(adjustment.scheduledStartsAt) else { continue }
+            lost.append(cancellation)
+            if let extra = byID[adjustment.extraID] { lost.append(extra) }
+            adjustments += 1
+        }
+        let cancellations = category.overrides.filter {
+            $0.kindRaw == Override.Kind.cancellation.rawValue && !paired.contains($0.id)
+                && goes($0.startsAt.epochSeconds)
+        }
+        return (lost + cancellations, cancellations.count, adjustments)
+    }
+
+    /// Deletes an editable version and reopens the previous one, if any. Cancellations and adjustments of
+    /// the deleted version's shifts go too, unless the reopened version has a shift at the same start;
+    /// extras marked by hand stay.
     public func deleteSchedule(_ schedule: CategorySchedule) throws {
         guard isEditable(schedule) else { throw AgendaError.scheduleLocked }
-        previousSchedule(of: schedule)?.endsAt = nil
+        let previous = previousSchedule(of: schedule)
+        if let category = schedule.category {
+            let start = schedule.startsAt.epochSeconds
+            var reopened = previous.flatMap(version(of:))
+            reopened?.endsAt = previous?.repeatsUntil?.epochSeconds
+            let orphaned = overridesLost(in: category) { shift in
+                shift >= start && reopened?.firstOccurrenceStart(atOrAfter: shift) != shift
+            }
+            for override in orphaned.overrides { context.delete(override) }
+        }
+        previous?.endsAt = nil
         context.delete(schedule)
         try save()
     }
@@ -218,10 +316,11 @@ public final class AgendaStore {
     public func upcomingShifts(after shift: Occurrence, limit: Int) -> [Occurrence] {
         let horizon = now + Int64(Self.upcomingHorizonDays) * 86_400
         guard shift.startsAt < horizon else { return [] }
-        return Array(expand(in: shift.startsAt..<horizon).occurrences.filter { $0 != shift }.prefix(limit))
+        return Array(
+            expand(in: shift.startsAt..<horizon).occurrences.filter { $0 != shift && $0.endsAt > now }.prefix(limit))
     }
 
-    private func engineInput() -> ([ScheduleVersion], [Override]) {
+    func engineInput() -> ([ScheduleVersion], [Override]) {
         _ = revision
         let schedules = (try? context.fetch(FetchDescriptor<CategorySchedule>())) ?? []
         let overrides = (try? context.fetch(FetchDescriptor<ShiftOverride>())) ?? []
@@ -280,7 +379,8 @@ public final class AgendaStore {
             startsAt: schedule.startsAt.epochSeconds, endsAt: end)
     }
 
-    /// End of `period` counted from the anchor's month; it must leave room for the first shift.
+    /// End of `period`, counted from the anchor's day: N months run through the day before the same day-of-month
+    /// N months later, clamped to the last day of shorter months. It must leave room for the first shift.
     func periodEnd(_ period: RepeatPeriod, anchor: Int64) throws -> Int64 {
         let end = period.end(startingOn: CivilCalendar.date(containing: anchor))
         guard end > anchor else { throw AgendaError.invalidRepeatEnd }
@@ -294,5 +394,24 @@ public final class AgendaStore {
         return Override(
             id: override.id, categoryID: categoryID, kind: kind, startsAt: override.startsAt.epochSeconds,
             endsAt: override.endsAt.epochSeconds)
+    }
+}
+
+/// What changing or correcting a schedule discards: cancellations, and the extras of adjusted shifts.
+public struct AdjustmentsLost: Equatable, Sendable {
+    public var cancellations: Int
+    public var adjustedExtras: Int
+
+    public init(cancellations: Int, adjustedExtras: Int) {
+        self.cancellations = cancellations
+        self.adjustedExtras = adjustedExtras
+    }
+
+    public var total: Int {
+        cancellations + adjustedExtras
+    }
+
+    public var isEmpty: Bool {
+        total == 0
     }
 }
