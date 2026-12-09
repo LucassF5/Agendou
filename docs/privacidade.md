@@ -17,7 +17,7 @@ O Agendou **não coleta** informações. Tudo o que você cadastra fica no seu i
 
 Lucas Franco, desenvolvedor do Agendou.
 
-Contato: [E-MAIL DE CONTATO]
+Contato: franco100lucas@gmail.com
 
 ## Quais informações o app guarda
 
@@ -74,4 +74,4 @@ Alterações serão publicadas nesta página, com a nova data.
 
 ## Contato
 
-[E-MAIL DE CONTATO]
+franco100lucas@gmail.com
