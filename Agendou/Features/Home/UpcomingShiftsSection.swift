@@ -7,6 +7,7 @@ struct UpcomingShiftsSection: View {
     let shifts: [Occurrence]
     let onSelect: (CivilDate) -> Void
     @Environment(AgendaStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if !shifts.isEmpty {
@@ -31,6 +32,11 @@ struct UpcomingShiftsSection: View {
     private func row(_ shift: Occurrence) -> some View {
         let category = store.category(id: shift.categoryID)
         let day = CivilCalendar.date(containing: shift.startsAt)
+        // Side by side, or the time under the day and the local at accessibility sizes.
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
         return Button {
             onSelect(day)
         } label: {
@@ -38,18 +44,21 @@ struct UpcomingShiftsSection: View {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(category?.color ?? .gray)
                     .frame(width: 4, height: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "\(Formatting.shortWeekday(day)), \(Formatting.shortDay(day))")
-                        .font(.subheadline.weight(.semibold))
-                    Text(category?.name ?? "")
+                layout {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "\(Formatting.shortWeekday(day)), \(Formatting.shortDay(day))")
+                            .font(.subheadline.weight(.semibold))
+                        Text(category?.name ?? "")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(Formatting.timeRange(shift))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
-                Spacer()
-                Text(Formatting.timeRange(shift))
-                    .font(.subheadline)
-                    .monospacedDigit()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }

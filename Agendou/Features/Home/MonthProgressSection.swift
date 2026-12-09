@@ -8,13 +8,27 @@ struct MonthProgressSection: View {
     let now: Date
     let onOpenCalendar: () -> Void
     @Environment(AgendaStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let month = CivilMonth(CivilCalendar.date(containing: now.epochSeconds))
         let progress = PeriodProgress(
             occurrences: store.expand(in: CivilCalendar.interval(of: month)).occurrences, now: now.epochSeconds)
+        // At accessibility sizes the parts go one under the other instead of side by side.
+        let header =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        let stats =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 32))
+        let line =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
+            header {
                 Text("Resumo de \(Formatting.monthName(month))")
                     .font(.headline)
                 Spacer()
@@ -22,7 +36,7 @@ struct MonthProgressSection: View {
                     .font(.subheadline)
                     .accessibilityIdentifier("home.month.openCalendar")
             }
-            HStack(alignment: .top, spacing: 32) {
+            stats {
                 stat("Até hoje", progress.soFar)
                     .accessibilityIdentifier("home.month.soFar")
                 stat("No mês", progress.total)
@@ -38,12 +52,15 @@ struct MonthProgressSection: View {
                             Circle()
                                 .fill(row.category.color)
                                 .frame(width: 10, height: 10)
-                            Text(row.category.name)
-                            Spacer()
-                            Text("\(Formatting.duration(row.soFar)) de \(Formatting.duration(row.total))")
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
+                            line {
+                                Text(row.category.name)
+                                Spacer()
+                                Text("\(Formatting.duration(row.soFar)) de \(Formatting.duration(row.total))")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("home.month.category.\(row.category.name)")
                     }

@@ -142,8 +142,7 @@ struct ScheduleDetailScreen: View {
         }
         .confirmationDialog("Excluir \(category.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Excluir", role: .destructive) {
-                perform { try store.deletePermanently(category) }
-                dismiss()
+                if perform({ try store.deletePermanently(category) }) { dismiss() }
             }
         }
         .confirmationDialog(
@@ -170,15 +169,28 @@ struct ScheduleDetailScreen: View {
 
     private func period(of schedule: CategorySchedule) -> String {
         let start = Formatting.dateTime(schedule.startsAt)
-        guard let end = schedule.endsAt else { return String(localized: "\(start) – atual") }
-        return "\(start) – \(Formatting.dateTime(end))"
+        // Both ends are exclusive; the version stops at the earlier one. An open version whose period still
+        // runs is the current one.
+        let stop = [schedule.endsAt, schedule.repeatsUntil].compactMap { $0 }.min()
+        guard let stop, schedule.endsAt != nil || stop <= Date.now else {
+            return String(localized: "\(start) – atual")
+        }
+        guard let endsAt = schedule.endsAt, endsAt <= stop else {
+            // The period's end: its last day, as "Vale até" shows it.
+            return "\(start) – \(Formatting.longDay(Formatting.lastDay(ofPeriodEndingAt: stop)))"
+        }
+        return "\(start) – \(Formatting.dateTime(endsAt))"
     }
 
-    private func perform(_ action: () throws -> Void) {
+    /// Runs the action and reports whether it worked; a failure shows the alert.
+    @discardableResult
+    private func perform(_ action: () throws -> Void) -> Bool {
         do {
             try action()
+            return true
         } catch {
             errorMessage = userMessage(for: error)
+            return false
         }
     }
 }

@@ -83,6 +83,39 @@ final class SchedulesTests: XCTestCase {
     }
 
     @MainActor
+    func testChangingTheScheduleWarnsBeforeDiscardingCancellations() {
+        let app = XCUIApplication.agendou()
+        app.launch()
+        app.createCategory("UTI")
+        // The new rotation starts at the second shift (the form proposes the next one after the first), so
+        // cancelling the second shift is what the change would have to discard.
+        app.openDay(WorkplaceCalendar.nextShiftDay(plusDays: 2))
+        let menu = app.buttons["shift.menu.UTI"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Cancelar plantão"].tap()
+        pause()
+        app.buttons["day.done"].tap()
+
+        app.tabBars.buttons["Escalas"].tap()
+        app.buttons["category.row.UTI"].tap()
+        app.buttons["schedule.change"].tap()
+        app.buttons["preset.24x48"].tap()
+        pause()
+        app.buttons["schedule.save"].tap()
+
+        // The cancelled shift starts at the new anchor: the app asks before discarding it.
+        XCTAssertTrue(app.buttons["schedule.confirmDiscard"].waitForExistence(timeout: 5))
+        pause(3)
+        snapshot(app, "discard-warning")
+        app.buttons["schedule.confirmDiscard"].firstMatch.tap()
+
+        XCTAssertTrue(app.staticTexts["schedule.current"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["schedule.current"].label, "24x48")
+        pause()
+    }
+
+    @MainActor
     func testChangingTheScheduleKeepsTheOldOneInHistory() {
         let app = XCUIApplication.agendou()
         app.launch()

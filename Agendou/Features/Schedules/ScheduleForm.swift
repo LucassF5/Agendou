@@ -19,6 +19,8 @@ struct ScheduleForm: View {
     @State private var startsAt: Date
     @State private var repeatDraft: RepeatDraft
     @State private var errorMessage: String?
+    /// Set when saving would discard cancellations or adjustments of future shifts: asks before saving.
+    @State private var pendingDiscard: AdjustmentsLost?
 
     init(mode: Mode, store: AgendaStore) {
         self.mode = mode
@@ -103,6 +105,16 @@ struct ScheduleForm: View {
                 }
             }
             .errorAlert($errorMessage)
+            .confirmationDialog(
+                "Descartar ajustes de plantões futuros?",
+                isPresented: Binding(get: { pendingDiscard != nil }, set: { if !$0 { pendingDiscard = nil } }),
+                titleVisibility: .visible, presenting: pendingDiscard
+            ) { _ in
+                Button("Salvar e descartar", role: .destructive, action: persist)
+                    .accessibilityIdentifier("schedule.confirmDiscard")
+            } message: { lost in
+                Text(discardMessage(lost))
+            }
         }
     }
 
@@ -116,6 +128,60 @@ struct ScheduleForm: View {
     }
 
     private func save() {
+        if let lost = discardedOnSave, !lost.isEmpty {
+            pendingDiscard = lost
+        } else {
+            persist()
+        }
+    }
+
+    /// What saving discards: only a change or a correction does, and only the future shifts' adjustments.
+    private var discardedOnSave: AdjustmentsLost? {
+        switch mode {
+        case .first:
+            return nil
+        case .change(let category):
+            return store.adjustmentsLost(in: category, anchorAt: anchor, isChange: true)
+        case .correct(let schedule):
+            guard let category = schedule.category else { return nil }
+            return store.adjustmentsLost(
+                in: category, anchorAt: anchor, isChange: false, workSeconds: draft.workSeconds,
+                restSeconds: draft.restSeconds)
+        }
+    }
+
+    private func discardMessage(_ lost: AdjustmentsLost) -> String {
+        let counts: String
+        if lost.adjustedExtras == 0 {
+            counts = cancellationCount(lost.cancellations)
+        } else if lost.cancellations == 0 {
+            counts = adjustmentCount(lost.adjustedExtras)
+        } else {
+            let cancellations = cancellationCount(lost.cancellations)
+            let adjustments = adjustmentCount(lost.adjustedExtras)
+            counts = String(localized: "\(cancellations) e \(adjustments)")
+        }
+        if lost.total == 1 {
+            return String(
+                localized:
+                    "Ao salvar, \(counts) de plantão futuro será descartado, porque a escala nova gera outros plantões. Os extras que você marcou continuam."
+            )
+        }
+        return String(
+            localized:
+                "Ao salvar, \(counts) de plantões futuros serão descartados, porque a escala nova gera outros plantões. Os extras que você marcou continuam."
+        )
+    }
+
+    private func cancellationCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 cancelamento") : String(localized: "\(count) cancelamentos")
+    }
+
+    private func adjustmentCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 ajuste") : String(localized: "\(count) ajustes")
+    }
+
+    private func persist() {
         do {
             switch mode {
             case .first(let category):
@@ -141,10 +207,18 @@ struct ScheduleForm: View {
 /// "Primeiro plantão na escala nova", when the schedule changes.
 struct NewScheduleStart: View {
     @Binding var anchor: Date
+    /// The earlier of now and the value the form opened with. Kept for the view's life, so the range does not
+    /// move with the picker, and a past first shift (when correcting) stays in range.
+    @State private var earliest: Date
+
+    init(anchor: Binding<Date>) {
+        _anchor = anchor
+        _earliest = State(initialValue: min(Date.now, anchor.wrappedValue))
+    }
 
     var body: some View {
         Section {
-            DatePicker("Primeiro plantão na escala nova", selection: $anchor, in: Date.now...)
+            DatePicker("Primeiro plantão na escala nova", selection: $anchor, in: earliest...)
                 .accessibilityIdentifier("schedule.anchor")
         } footer: {
             Text("A escala nova começa nesse plantão. O que já passou não muda.")
@@ -157,7 +231,6 @@ struct NewScheduleStart: View {
 struct FirstScheduleDates: View {
     @Binding var anchor: Date
     @Binding var startsAt: Date
-    @State private var startsAtFollowsAnchor = true
 
     var body: some View {
         Section {
@@ -170,11 +243,10 @@ struct FirstScheduleDates: View {
         } footer: {
             Text("Recuar a data preenche o passado no calendário com essa escala.")
         }
-        .onChange(of: anchor) {
-            if startsAtFollowsAnchor || startsAt > anchor { startsAt = anchor }
-        }
-        .onChange(of: startsAt) {
-            startsAtFollowsAnchor = startsAt == anchor
+        .onChange(of: anchor) { oldAnchor, newAnchor in
+            // Follows the anchor only while it was on it; a past start the user filled in is kept. The range
+            // above reads the new anchor, so a start moved past it is shown clamped until this sets it.
+            if startsAt == oldAnchor || startsAt > newAnchor { startsAt = newAnchor }
         }
     }
 }

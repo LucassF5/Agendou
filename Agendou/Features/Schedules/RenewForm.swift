@@ -2,7 +2,8 @@ import AgendouCore
 import AgendouStore
 import SwiftUI
 
-/// "Renovar escala": extends the open version, counting from the day after its current end.
+/// "Renovar escala": extends the open version, counting from the day after its current end, or from today
+/// once it has ended. The preview and the save both count from `renewalStart(of:)`.
 struct RenewForm: View {
     let schedule: CategorySchedule
     @Environment(AgendaStore.self) private var store

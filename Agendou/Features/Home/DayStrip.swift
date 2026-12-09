@@ -44,9 +44,13 @@ struct DayStrip: View {
                 Text(isToday ? String(localized: "hoje") : Formatting.shortWeekday(day))
                     .font(.caption.weight(isToday ? .semibold : .regular))
                     .foregroundStyle(isToday ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 Text(verbatim: "\(day.day)")
                     .font(.title3.weight(isToday ? .bold : .regular))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 HStack(spacing: 3) {
                     ForEach(Array(colors(of: shifts).prefix(3).enumerated()), id: \.offset) { _, color in
                         Circle().fill(color).frame(width: 6, height: 6)
@@ -58,6 +62,8 @@ struct DayStrip: View {
                     .font(.caption2)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .opacity(shifts.isEmpty ? 0 : 1)
             }
             .frame(maxWidth: .infinity)
@@ -96,8 +102,18 @@ struct DayStrip: View {
         let base = day == today ? String(localized: "Hoje, \(title)") : title
         guard let first = shifts.first else { return String(localized: "\(base), sem plantão") }
         let time = Formatting.time(Date(epochSeconds: first.startsAt))
+        let locals = places(of: shifts)
+        let head = locals.isEmpty ? base : "\(base), \(locals)"
         return shifts.count == 1
-            ? String(localized: "\(base), plantão às \(time)")
-            : String(localized: "\(base), \(shifts.count) plantões, o primeiro às \(time)")
+            ? String(localized: "\(head), plantão às \(time)")
+            : String(localized: "\(head), \(shifts.count) plantões, o primeiro às \(time)")
+    }
+
+    /// "UTI e PS": the locals of the shifts, each once, in the order the shifts start.
+    private func places(of shifts: [Occurrence]) -> String {
+        var seen: Set<UUID> = []
+        let names = shifts.filter { seen.insert($0.categoryID).inserted }
+            .compactMap { store.category(id: $0.categoryID)?.name }
+        return names.formatted(.list(type: .and))
     }
 }
