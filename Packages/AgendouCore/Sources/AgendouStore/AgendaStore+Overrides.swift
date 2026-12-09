@@ -106,13 +106,18 @@ extension AgendaStore {
         try save()
     }
 
-    /// Prefill for the extra form: the open version's shift time on `day`, lasting one `work`.
+    /// Prefill for marking a shift on `day`: the open version's shift time, lasting one `work`; without a
+    /// schedule, the category's usual time; `nil` when it has neither.
     public func extraDefaults(for category: ShiftCategory, on day: CivilDate) -> DateInterval? {
-        guard let open = openSchedule(of: category) else { return nil }
-        let time = CivilCalendar.calendar.dateComponents([.hour, .minute, .second], from: open.anchorAt)
-        let start = CivilCalendar.instant(of: day, hour: time.hour!, minute: time.minute!, second: time.second!)
-        return DateInterval(
-            start: Date(epochSeconds: start), end: Date(epochSeconds: start + Int64(open.workSeconds)))
+        if let open = openSchedule(of: category) {
+            let time = CivilCalendar.calendar.dateComponents([.hour, .minute, .second], from: open.anchorAt)
+            let start = CivilCalendar.instant(of: day, hour: time.hour!, minute: time.minute!, second: time.second!)
+            return DateInterval(
+                start: Date(epochSeconds: start), duration: TimeInterval(open.workSeconds))
+        }
+        guard let usual = category.defaultTime else { return nil }
+        let start = CivilCalendar.instant(of: day, hour: usual.startMinute / 60, minute: usual.startMinute % 60)
+        return DateInterval(start: Date(epochSeconds: start), duration: TimeInterval(usual.durationMinutes * 60))
     }
 
     // MARK: - Helpers

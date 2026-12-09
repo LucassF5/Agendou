@@ -71,7 +71,7 @@ struct ExportImportTests {
         let json = try #require(String(data: try agenda.store.exportData(), encoding: .utf8))
         let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
-        #expect(object["schemaVersion"] as? Int == 2)
+        #expect(object["schemaVersion"] as? Int == 3)
         let schedules = try #require(object["schedules"] as? [[String: Any]])
         #expect(schedules.allSatisfy { $0["repeatsUntil"] is String })
         #expect(object["exportedAt"] as? String == "2026-09-29T15:00:00Z")
@@ -92,6 +92,17 @@ struct ExportImportTests {
             target.store.makeExport().schedules.map(\.repeatsUntil)
                 == source.store.makeExport().schedules.map(\.repeatsUntil))
         #expect(target.store.makeExport().schedules.allSatisfy { $0.repeatsUntil != nil })
+    }
+
+    @Test func roundTripsThePlacesUsualTime() throws {
+        let source = TestAgenda()
+        let night = DefaultShiftTime(startMinute: 19 * 60, durationMinutes: 12 * 60)
+        _ = try source.store.createCategory(name: "PS", color: .red, defaultTime: night)
+
+        let target = TestAgenda()
+        try target.store.replaceAll(with: try AgendaExport.decode(source.store.exportData()))
+
+        #expect(target.store.activeCategories().map(\.defaultTime) == [night])
     }
 
     @Test func replacingWithAnInvalidExportLeavesTheStoreUntouched() throws {
@@ -168,7 +179,7 @@ struct ImportValidationTests {
     }
 
     @Test func rejectsANewerSchemaVersion() {
-        #expect(throws: AgendaImportError.unsupportedVersion(3)) { try AgendaExport.decode(document(schemaVersion: 3)) }
+        #expect(throws: AgendaImportError.unsupportedVersion(4)) { try AgendaExport.decode(document(schemaVersion: 4)) }
     }
 
     @Test func rejectsReferencesToMissingCategories() {
@@ -249,6 +260,29 @@ struct ImportValidationTests {
     @Test func importsVersionOneFilesWithoutPeriods() throws {
         let export = try AgendaExport.decode(document(schemaVersion: 1, schedules: "[\(schedule())]"))
         #expect(export.schedules.first?.repeatsUntil == nil)
+    }
+
+    @Test func importsVersionTwoFilesWithoutAUsualTime() throws {
+        let export = try AgendaExport.decode(document(schemaVersion: 2))
+        let agenda = TestAgenda()
+        try agenda.store.replaceAll(with: export)
+        #expect(agenda.store.activeCategories().map(\.defaultTime) == [nil])
+    }
+
+    @Test(
+        arguments: [
+            #""defaultStartMinute": 1140"#,
+            #""defaultDurationMinutes": 720"#,
+            #""defaultStartMinute": 1440, "defaultDurationMinutes": 720"#,
+            #""defaultStartMinute": 0, "defaultDurationMinutes": 0"#,
+            #""defaultStartMinute": 0, "defaultDurationMinutes": 9223372036854775807"#,
+        ])
+    func rejectsAnImpossibleUsualTime(fields: String) {
+        let categories =
+            #"[{"id": "\#(category)", "name": "UTI", "colorKey": "teal", \#(fields), "createdAt": "2026-09-01T10:00:00Z"}]"#
+        #expect(throws: AgendaImportError.invalidDefaultTime) {
+            try AgendaExport.decode(document(schemaVersion: 3, categories: categories))
+        }
     }
 
     @Test func rejectsAPeriodEndingBeforeTheVersionStarts() {

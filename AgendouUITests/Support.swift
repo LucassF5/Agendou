@@ -134,6 +134,27 @@ extension XCUIApplication {
         return cell
     }
 
+    /// Moves the hour wheel of the compact time picker that shows `current`.
+    func setStartHour(_ hour: String, from current: String) {
+        let time = buttons.matching(NSPredicate(format: "label == %@ OR value == %@", current, current)).firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 5), "start time \(current)")
+        time.tap()
+        let wheel = pickerWheels.element(boundBy: 0)
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "hour wheel")
+        wheel.adjust(toPickerWheelValue: hour)
+        // Tap outside the popover to close it.
+        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+    }
+
+    /// With the Calendar tab already on next month, opens the day sheet of `day`.
+    func openMarkedDay(_ day: Int) {
+        let month = WorkplaceCalendar.monthNames[WorkplaceCalendar.nextMonth(day: 1).month! - 1]
+        let cell = buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", \(day) de \(month)")).firstMatch
+        if !cell.waitForExistence(timeout: 2) { buttons["DatePicker.PreviousMonth"].tap() }
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "day \(day)")
+        cell.tap()
+    }
+
     /// In the "Marcar dias" sheet, moves to next month and taps `days` in its grid.
     func pickDaysOfNextMonth(_ days: [Int]) {
         let grid = otherElements["addShifts.calendar"]

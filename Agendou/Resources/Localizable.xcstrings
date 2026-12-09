@@ -130,6 +130,9 @@
     "Ao abrir o app, você vê o próximo plantão e quanto falta." : {
 
     },
+    "Aparece ao marcar dias ou adicionar um plantão extra neste local." : {
+
+    },
     "Arquivado" : {
 
     },
@@ -380,6 +383,9 @@
 
     },
     "Horário" : {
+
+    },
+    "Horário padrão" : {
 
     },
     "Imagem" : {

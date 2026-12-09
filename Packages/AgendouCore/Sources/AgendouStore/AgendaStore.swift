@@ -41,17 +41,27 @@ public final class AgendaStore {
     }
 
     @discardableResult
-    public func createCategory(name: String, color: CategoryColor) throws -> ShiftCategory {
+    public func createCategory(name: String, color: CategoryColor, defaultTime: DefaultShiftTime? = nil) throws
+        -> ShiftCategory
+    {
         let name = try validName(name)
+        try validate(defaultTime)
         let category = ShiftCategory(name: name, colorKey: color.rawValue, createdAt: Date(epochSeconds: now))
+        category.defaultTime = defaultTime
         context.insert(category)
         try save()
         return category
     }
 
-    public func updateCategory(_ category: ShiftCategory, name: String, color: CategoryColor) throws {
-        category.name = try validName(name)
+    /// `defaultTime` has no default value on purpose: leaving it out would erase the stored one.
+    public func updateCategory(
+        _ category: ShiftCategory, name: String, color: CategoryColor, defaultTime: DefaultShiftTime?
+    ) throws {
+        let name = try validName(name)
+        try validate(defaultTime)
+        category.name = name
         category.colorKey = color.rawValue
+        category.defaultTime = defaultTime
         try save()
     }
 
@@ -240,6 +250,10 @@ public final class AgendaStore {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw AgendaError.emptyName }
         return trimmed
+    }
+
+    private func validate(_ defaultTime: DefaultShiftTime?) throws {
+        if let defaultTime, !defaultTime.isValid { throw AgendaError.invalidDuration }
     }
 
     func requireActive(_ category: ShiftCategory) throws {

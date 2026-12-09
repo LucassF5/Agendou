@@ -253,4 +253,37 @@ struct AdjustmentTests {
         }
         #expect(agenda.day(2026, 10, 1).occurrences == [shift])
     }
+
+    @Test func defaultsFollowThePlacesUsualTimeWithoutASchedule() throws {
+        let agenda = TestAgenda()
+        let category = try agenda.store.createCategory(
+            name: "PS", color: .red, defaultTime: DefaultShiftTime(startMinute: 19 * 60, durationMinutes: 12 * 60))
+        #expect(
+            agenda.store.extraDefaults(for: category, on: CivilDate(year: 2027, month: 1, day: 31))
+                == DateInterval(start: at(2027, 1, 31, 19), end: at(2027, 2, 1, 7)))
+    }
+
+    /// The time registered on the place, not the last shift marked, is what the next month offers.
+    @Test func aShiftMarkedAtAnotherTimeDoesNotChangeTheDefault() throws {
+        let agenda = TestAgenda()
+        let category = try agenda.store.createCategory(
+            name: "PS", color: .red, defaultTime: DefaultShiftTime(startMinute: 19 * 60, durationMinutes: 12 * 60))
+        try agenda.store.addExtras(
+            to: category, on: [CivilDate(year: 2026, month: 10, day: 5)], hour: 7, minute: 0,
+            durationSeconds: 6 * hour)
+        #expect(
+            agenda.store.extraDefaults(for: category, on: CivilDate(year: 2026, month: 11, day: 2))
+                == DateInterval(start: at(2026, 11, 2, 19), end: at(2026, 11, 3, 7)))
+    }
+
+    @Test func theOpenScheduleWinsOverThePlacesUsualTime() throws {
+        let agenda = TestAgenda()
+        let category = try agenda.category12x36(anchor: at(2026, 9, 1, 7))
+        try agenda.store.updateCategory(
+            category, name: "UTI", color: .teal,
+            defaultTime: DefaultShiftTime(startMinute: 19 * 60, durationMinutes: 12 * 60))
+        #expect(
+            agenda.store.extraDefaults(for: category, on: CivilDate(year: 2026, month: 10, day: 10))
+                == DateInterval(start: at(2026, 10, 10, 7), end: at(2026, 10, 10, 19)))
+    }
 }

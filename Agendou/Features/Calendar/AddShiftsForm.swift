@@ -44,12 +44,6 @@ struct AddShiftsForm: View {
         category.flatMap(store.openSchedule(of:))
     }
 
-    /// Time of day of `startsAt`, in seconds.
-    private var startOfDay: Int {
-        let time = CivilCalendar.calendar.dateComponents([.hour, .minute], from: startsAt)
-        return time.hour! * 3_600 + time.minute! * 60
-    }
-
     /// The months of the period count from the anchor's day.
     private var anchorDay: CivilDate {
         CivilCalendar.date(containing: anchor.epochSeconds)
@@ -109,13 +103,7 @@ struct AddShiftsForm: View {
     @ViewBuilder
     private var daysSections: some View {
         Section("Horário") {
-            DatePicker("Início", selection: $startsAt, displayedComponents: .hourAndMinute)
-            Stepper(value: $durationMinutes, in: 30...(7 * 24 * 60), step: 30) {
-                LabeledContent("Duração", value: Formatting.duration(durationMinutes * 60))
-            }
-            LabeledContent(
-                "Plantão",
-                value: Formatting.clockRange(startOfDay: Int64(startOfDay), duration: Int64(durationMinutes * 60)))
+            ShiftTimeFields(startsAt: $startsAt, durationMinutes: $durationMinutes)
         }
         Section {
             MonthCalendarView(visibleMonth: $visibleMonth, dots: store.dayDots(in: visibleMonth), selectedDays: $days)
@@ -144,7 +132,7 @@ struct AddShiftsForm: View {
                     period: repeatDraft.period(startingOn: anchorDay))
             } else {
                 try store.addExtras(
-                    to: category, on: days, hour: startOfDay / 3_600, minute: startOfDay % 3_600 / 60,
+                    to: category, on: days, hour: startsAt.minuteOfDay / 60, minute: startsAt.minuteOfDay % 60,
                     durationSeconds: durationMinutes * 60)
             }
             dismiss()
@@ -153,8 +141,8 @@ struct AddShiftsForm: View {
         }
     }
 
-    /// Times for the days, as the extra form offers (the category's usual shift, or 07:00 for 12 hours),
-    /// and the starting point of a schedule change.
+    /// Times for the days, as the extra form offers them (see `ExtraForm.defaultTimes`), and the starting
+    /// point of a schedule change.
     private static func defaults(for category: ShiftCategory?, store: AgendaStore)
         -> (times: DateInterval, schedule: (draft: ScheduleDraft, anchor: Date))
     {
