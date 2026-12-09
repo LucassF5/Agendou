@@ -60,6 +60,8 @@ struct RootTabView: View {
         .task(id: Refresh(revision: store.revision, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
             WidgetCenter.shared.reloadAllTimelines()
+            // A restored backup brings the preference back but not the permission.
+            await notifier.refreshAuthorization()
             await notifier.resync()
         }
         .environment(\.showTutorial, startTour)

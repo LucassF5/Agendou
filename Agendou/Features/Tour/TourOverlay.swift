@@ -81,29 +81,27 @@ struct TourOverlay: View {
     private var balloon: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let step = tour.step {
-                Text(step.text)
+                let text = Text(step.text)
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("tour.text")
-            }
-            HStack {
-                if !(tour.isLast && tour.hasSchedule) {
-                    Button("Pular") { tour.exit(.skip) }
-                        .accessibilityIdentifier("tour.skip")
+                // The text scrolls only when the height left by the buttons is not enough (large sizes, landscape).
+                ViewThatFits(in: .vertical) {
+                    text
+                    ScrollView { text }
+                        .scrollBounceBehavior(.basedOnSize)
                 }
-                Spacer()
-                if !tour.isLast {
-                    Button("Próximo") { tour.next() }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("tour.next")
-                } else if tour.hasSchedule {
-                    Button("Concluir") { tour.exit(.done) }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("tour.done")
-                } else {
-                    Button("Configurar minha escala") { tour.exit(.setUp) }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("tour.setup")
+            }
+            // Side by side while they fit, one above the other otherwise: the buttons are never scrolled away.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    skipButton
+                    Spacer()
+                    primaryButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    primaryButton
+                    skipButton
                 }
             }
         }
@@ -111,5 +109,28 @@ struct TourOverlay: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tour.balloon")
+    }
+
+    @ViewBuilder private var skipButton: some View {
+        if !(tour.isLast && tour.hasSchedule) {
+            Button("Pular") { tour.exit(.skip) }
+                .accessibilityIdentifier("tour.skip")
+        }
+    }
+
+    @ViewBuilder private var primaryButton: some View {
+        if !tour.isLast {
+            Button("Próximo") { tour.next() }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("tour.next")
+        } else if tour.hasSchedule {
+            Button("Concluir") { tour.exit(.done) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("tour.done")
+        } else {
+            Button("Configurar minha escala") { tour.exit(.setUp) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("tour.setup")
+        }
     }
 }

@@ -7,6 +7,15 @@ import UserNotifications
 struct SystemReminderScheduler: ReminderScheduling {
     private let center = UNUserNotificationCenter.current()
 
+    func authorizationStatus() async -> ReminderAuthorization {
+        switch await center.notificationSettings().authorizationStatus {
+        case .notDetermined: .notDetermined
+        case .denied: .denied
+        // Provisional and ephemeral also deliver, so they count as allowed.
+        default: .authorized
+        }
+    }
+
     func requestAuthorization() async -> Bool {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
@@ -33,8 +42,26 @@ struct SystemReminderScheduler: ReminderScheduling {
     }
 }
 
+/// Shows reminders as banners while the app is open too: the system hides them in the foreground otherwise.
+final class ForegroundReminderPresenter: NSObject, UNUserNotificationCenterDelegate {
+    /// The notification center holds its delegate weakly, so the app keeps this one for its whole life.
+    private static let shared = ForegroundReminderPresenter()
+
+    /// Makes this the notification center's delegate. Called once at launch, for the real scheduler only.
+    static func install() {
+        UNUserNotificationCenter.current().delegate = shared
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+}
+
 /// Stands in for the system in UI tests: grants permission at once and schedules nothing.
 struct UITestReminderScheduler: ReminderScheduling {
+    func authorizationStatus() async -> ReminderAuthorization { .authorized }
     func requestAuthorization() async -> Bool { true }
     func replaceAll(with reminders: [PlannedReminder]) async {}
 }

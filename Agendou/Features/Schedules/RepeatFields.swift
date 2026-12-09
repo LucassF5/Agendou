@@ -62,6 +62,13 @@ struct RepeatFields: View {
             Text("Vale até \(Formatting.longDay(draft.period(startingOn: startDay).lastDay(startingOn: startDay)))")
                 .accessibilityIdentifier("repeat.until")
         }
+        .onChange(of: startDay) {
+            // The picker's range starts at the new start day: a last day before it would be shown clamped
+            // while the draft keeps the old one, and the save would fail.
+            if CivilCalendar.date(containing: draft.lastDay.epochSeconds) < startDay {
+                draft.lastDay = noon(of: startDay)
+            }
+        }
     }
 
     private func noon(of day: CivilDate) -> Date {

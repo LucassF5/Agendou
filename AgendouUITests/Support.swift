@@ -13,6 +13,13 @@ extension XCUIApplication {
 extension XCTestCase {
     /// Keeps a screenshot in the test results, for reviewing the UI.
     @MainActor
+    /// Holds the screen for `seconds` when the run sets `TEST_RUNNER_QA_PAUSE` (to watch a test in the Simulator);
+    /// does nothing otherwise.
+    func pause(_ seconds: TimeInterval = 2) {
+        guard ProcessInfo.processInfo.environment["QA_PAUSE"] != nil else { return }
+        Thread.sleep(forTimeInterval: seconds)
+    }
+
     func snapshot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

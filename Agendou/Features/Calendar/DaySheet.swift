@@ -7,11 +7,15 @@ struct DaySheet: View {
     let day: CivilDate
     @Environment(AgendaStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var form: ExtraForm.Mode?
     @State private var note = ""
     @State private var savedNote = ""
     @State private var errorMessage: String?
+    /// Destructive actions wait for confirmation: the extra to delete, the adjusted shift to undo.
+    @State private var pendingDelete: Occurrence?
+    @State private var pendingUndo: Occurrence?
 
     var body: some View {
         let expansion = store.expand(in: CivilCalendar.interval(of: day))
@@ -60,19 +64,42 @@ struct DaySheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("OK") {
-                        saveNote()
-                        dismiss()
+                        if saveNote() { dismiss() }
                     }
                     .accessibilityIdentifier("day.done")
                 }
             }
             .sheet(item: $form) { ExtraForm(mode: $0, store: store) }
             .errorAlert($errorMessage)
+            .confirmationDialog(
+                "Excluir o plantão extra?",
+                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                titleVisibility: .visible, presenting: pendingDelete
+            ) { occurrence in
+                Button("Excluir plantão", role: .destructive) { deleteExtra(occurrence) }
+                    .accessibilityIdentifier("daysheet.confirmDelete")
+            } message: { _ in
+                Text("O plantão extra some deste dia. Não dá para desfazer.")
+            }
+            .confirmationDialog(
+                "Desfazer o ajuste?",
+                isPresented: Binding(get: { pendingUndo != nil }, set: { if !$0 { pendingUndo = nil } }),
+                titleVisibility: .visible, presenting: pendingUndo
+            ) { occurrence in
+                Button("Desfazer ajuste", role: .destructive) { perform { try store.undoAdjustment(occurrence) } }
+                    .accessibilityIdentifier("daysheet.confirmUndo")
+            } message: { _ in
+                Text("O horário digitado será descartado e o plantão volta ao horário da escala.")
+            }
             .onAppear {
                 savedNote = store.note(for: day)?.body ?? ""
                 note = savedNote
             }
-            .onDisappear(perform: saveNote)
+            .onDisappear { saveNote() }
+            // The app can be killed in the background: keep the note whenever the app leaves the foreground.
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { saveNote() }
+            }
         }
     }
 
@@ -119,22 +146,34 @@ struct DaySheet: View {
         switch occurrence.origin {
         case .scheduled:
             Button("Cancelar plantão", role: .destructive) { perform { try store.cancel(occurrence) } }
-        case .extra(let overrideID):
-            Button("Excluir plantão", role: .destructive) {
-                perform {
-                    guard let extra = store.override(id: overrideID) else { throw AgendaError.notFound }
-                    try store.deleteExtra(extra)
-                }
-            }
+        case .extra:
+            Button("Excluir plantão", role: .destructive) { pendingDelete = occurrence }
         case .adjusted:
-            Button("Desfazer ajuste", role: .destructive) { perform { try store.undoAdjustment(occurrence) } }
+            Button("Desfazer ajuste", role: .destructive) { pendingUndo = occurrence }
         }
     }
 
-    private func saveNote() {
-        guard note != savedNote else { return }
-        perform { try store.setNote(note, for: day) }
-        savedNote = note
+    private func deleteExtra(_ occurrence: Occurrence) {
+        perform {
+            guard case .extra(let overrideID) = occurrence.origin,
+                let extra = store.override(id: overrideID)
+            else { throw AgendaError.notFound }
+            try store.deleteExtra(extra)
+        }
+    }
+
+    /// Saves the note when it changed. On failure the alert shows and the note stays unsaved; returns whether it is saved.
+    @discardableResult
+    private func saveNote() -> Bool {
+        guard note != savedNote else { return true }
+        do {
+            try store.setNote(note, for: day)
+            savedNote = note
+            return true
+        } catch {
+            errorMessage = userMessage(for: error)
+            return false
+        }
     }
 
     private func perform(_ action: () throws -> Void) {
