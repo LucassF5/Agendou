@@ -7,7 +7,8 @@ public struct Occurrence: Hashable, Sendable {
         case scheduled(scheduleID: UUID)
         /// Marked by hand, outside the rotation.
         case extra(overrideID: UUID)
-        /// A generated occurrence replaced by an extra at the same start (cancellation + extra).
+        /// A generated occurrence replaced by an extra (cancellation + extra), at the same start or moved
+        /// ("Editar horário"). See `ScheduleEngine.adjustments`.
         case adjusted(overrideID: UUID, scheduleID: UUID)
     }
 
@@ -15,15 +16,26 @@ public struct Occurrence: Hashable, Sendable {
     public var startsAt: Int64
     public var endsAt: Int64
     public var origin: Origin
+    /// For an adjusted shift whose start was moved, the start of the generated shift it replaces; `nil`
+    /// otherwise, including an adjustment that kept the start.
+    public var movedFrom: Int64?
 
-    public init(categoryID: UUID, startsAt: Int64, endsAt: Int64, origin: Origin) {
+    public init(categoryID: UUID, startsAt: Int64, endsAt: Int64, origin: Origin, movedFrom: Int64? = nil) {
         self.categoryID = categoryID
         self.startsAt = startsAt
         self.endsAt = endsAt
         self.origin = origin
+        self.movedFrom = movedFrom
     }
 
     public var durationSeconds: Int64 {
         endsAt - startsAt
+    }
+
+    /// For an adjusted shift, the start of the generated shift it replaces (moved or not); `nil` for
+    /// generated shifts and extras.
+    public var scheduledStartsAt: Int64? {
+        guard case .adjusted = origin else { return nil }
+        return movedFrom ?? startsAt
     }
 }

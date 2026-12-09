@@ -30,6 +30,9 @@ struct AgendouApp: App {
         _store = State(initialValue: store)
         let skipTutorial = isUITesting && ProcessInfo.processInfo.arguments.contains("-skip-tutorial")
         tutorialGate = skipTutorial ? nil : TutorialGate(store: store, defaults: defaults)
+        if !isUITesting {
+            ForegroundReminderPresenter.install()
+        }
         _notifier = State(
             initialValue: ShiftNotifier(
                 store: store, scheduler: isUITesting ? UITestReminderScheduler() : SystemReminderScheduler(),

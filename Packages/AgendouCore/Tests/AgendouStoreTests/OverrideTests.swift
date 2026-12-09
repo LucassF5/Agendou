@@ -232,7 +232,7 @@ struct AdjustmentTests {
         #expect(throws: AgendaError.notAdjusted) { try agenda.store.undoAdjustment(shift) }
     }
 
-    @Test func movingTheStartLeavesTheGeneratedShiftCancelled() throws {
+    @Test func movingTheStartMakesOneAdjustedShift() throws {
         let agenda = TestAgenda()
         _ = try agenda.category12x36(anchor: at(2026, 10, 1, 7))
         let shift = try #require(agenda.day(2026, 10, 1).occurrences.first)
@@ -241,7 +241,8 @@ struct AdjustmentTests {
 
         let day = agenda.day(2026, 10, 1)
         #expect(day.occurrences.map(\.startsAt) == [at(2026, 10, 1, 8).epochSeconds])
-        #expect(day.cancelled == [shift])
+        #expect(day.occurrences.map(\.scheduledStartsAt) == [shift.startsAt])
+        #expect(day.cancelled.isEmpty)
     }
 
     @Test func rejectsNonPositiveLength() throws {

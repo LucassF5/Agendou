@@ -9,9 +9,11 @@ struct SettingsScreen: View {
     @Environment(ShiftNotifier.self) private var notifier
     @Environment(\.openURL) private var openURL
     @Environment(\.showTutorial) private var showTutorial
+    @Environment(\.scenePhase) private var scenePhase
     @State private var importing = false
     @State private var pendingImport: AgendaExport?
     @State private var errorMessage: String?
+    @State private var exportError: String?
     @State private var imported = false
     @State private var notificationsDenied = false
 
@@ -20,10 +22,7 @@ struct SettingsScreen: View {
             Form {
                 reminderSection
                 Section {
-                    ShareLink(item: backup(), preview: SharePreview("Backup do Agendou")) {
-                        Label("Exportar dados", systemImage: "square.and.arrow.up")
-                    }
-                    .accessibilityIdentifier("settings.export")
+                    exportButton
                     Button {
                         importing = true
                     } label: {
@@ -49,6 +48,11 @@ struct SettingsScreen: View {
                 }
             }
             .navigationTitle("Ajustes")
+            .task { await notifier.refreshAuthorization() }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task { await notifier.refreshAuthorization() }
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json], onCompletion: read)
             .confirmationDialog(
                 "Substituir todos os dados?",
@@ -58,10 +62,11 @@ struct SettingsScreen: View {
                 Button("Substituir", role: .destructive) { replace(with: export) }
             } message: { export in
                 Text(
-                    "O arquivo tem \(export.categories.count) locais, \(export.schedules.count) escalas, \(export.overrides.count) marcações e \(export.dayNotes.count) anotações. Tudo o que está no app agora será apagado."
+                    "O arquivo tem \(localCount(export.categories.count)), \(scheduleCount(export.schedules.count)), \(overrideCount(export.overrides.count)) e \(noteCount(export.dayNotes.count)). Tudo o que está no app agora será apagado."
                 )
             }
             .errorAlert($errorMessage, title: "Não foi possível importar")
+            .errorAlert($exportError, title: "Não foi possível exportar")
             .alert("Dados importados", isPresented: $imported) {
                 Button("OK") {}
             }
@@ -95,10 +100,58 @@ struct SettingsScreen: View {
         } header: {
             Text("Notificações")
         } footer: {
-            Text(
-                "Um aviso por dia, só nos dias com plantão. Plantão que passa da meia-noite conta no dia em que começa."
-            )
+            VStack(alignment: .leading, spacing: 8) {
+                Text(
+                    "Um aviso por dia, só nos dias com plantão. Plantão que passa da meia-noite conta no dia em que começa. O aviso nunca chega depois do início: se o plantão começa antes do horário escolhido, ele chega 1 hora antes."
+                )
+                if notifier.isEnabled, notifier.authorization == .denied {
+                    Label(
+                        "As notificações do Agendou estão desativadas no iPhone, então o lembrete não chega.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.orange)
+                    Button("Abrir Ajustes") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                    .accessibilityIdentifier("settings.reminder.openSettings")
+                }
+            }
         }
+    }
+
+    /// The export as a share sheet, or, when it cannot be made, an error: never an empty backup file.
+    @ViewBuilder private var exportButton: some View {
+        switch Result(catching: { try makeBackup() }) {
+        case .success(let backup):
+            ShareLink(item: backup, preview: SharePreview("Backup do Agendou")) {
+                Label("Exportar dados", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("settings.export")
+        case .failure(let error):
+            Button {
+                exportError = userMessage(for: error)
+            } label: {
+                Label("Exportar dados", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("settings.export")
+        }
+    }
+
+    // Each count has its own singular and plural string, so the noun agrees with the number.
+    private func localCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 local") : String(localized: "\(count) locais")
+    }
+
+    private func scheduleCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 escala") : String(localized: "\(count) escalas")
+    }
+
+    private func overrideCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 marcação") : String(localized: "\(count) marcações")
+    }
+
+    private func noteCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 anotação") : String(localized: "\(count) anotações")
     }
 
     /// The reminder time as a date today, so the picker edits hour and minute only.
@@ -121,9 +174,9 @@ struct SettingsScreen: View {
         return "\(short) (\(build))"
     }
 
-    private func backup() -> AgendaBackup {
+    private func makeBackup() throws -> AgendaBackup {
         let today = CivilCalendar.date(containing: Date.now.epochSeconds)
-        return AgendaBackup(data: (try? store.exportData()) ?? Data(), fileName: "Agendou-\(today.string).json")
+        return AgendaBackup(data: try store.exportData(), fileName: "Agendou-\(today.string).json")
     }
 
     /// Reads and validates the whole file; nothing changes until the user confirms.

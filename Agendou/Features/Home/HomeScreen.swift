@@ -82,9 +82,12 @@ private struct ShiftCard: View {
         let inProgress = shift.startsAt <= now.epochSeconds
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(inProgress ? "Em andamento" : "Próximo plantão")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(category?.color ?? .accentColor)
+                // A dot in the local's colour; the text stays primary, since that colour is faint on its tint.
+                HStack(spacing: 4) {
+                    Circle().fill(category?.color ?? .accentColor).frame(width: 8, height: 8)
+                    Text(inProgress ? "Em andamento" : "Próximo plantão")
+                        .font(.subheadline.weight(.semibold))
+                }
                 Text(category?.name ?? "")
                     .font(.title2.weight(.bold))
                 VStack(alignment: .leading, spacing: 2) {

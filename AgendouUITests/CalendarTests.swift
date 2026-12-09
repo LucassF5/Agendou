@@ -46,6 +46,15 @@ final class CalendarTests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
         app.buttons["Excluir plantão"].tap()
+        XCTAssertTrue(app.buttons["daysheet.confirmDelete"].waitForExistence(timeout: 5))
+        pause()
+        dismissPopover(app)
+        XCTAssertTrue(app.buttons["daysheet.confirmDelete"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(menu.exists, "cancelling keeps the extra")
+
+        menu.tap()
+        app.buttons["Excluir plantão"].tap()
+        app.buttons["daysheet.confirmDelete"].firstMatch.tap()
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
     }
 
@@ -125,8 +134,19 @@ final class CalendarTests: XCTestCase {
 
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertNotEqual(row.label, before, "the shift now has another length")
+        let adjusted = row.label
         app.buttons["shift.menu.UTI"].tap()
         app.buttons["Desfazer ajuste"].tap()
+        XCTAssertTrue(app.buttons["daysheet.confirmUndo"].waitForExistence(timeout: 5))
+        pause()
+        dismissPopover(app)
+        XCTAssertTrue(app.buttons["daysheet.confirmUndo"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.label, adjusted, "cancelling keeps the adjusted length")
+
+        app.buttons["shift.menu.UTI"].tap()
+        app.buttons["Desfazer ajuste"].tap()
+        app.buttons["daysheet.confirmUndo"].firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertEqual(row.label, before)
     }
@@ -233,5 +253,11 @@ final class CalendarTests: XCTestCase {
             NSPredicate(format: "label CONTAINS '19:00 – 07:00 (+1)'")
         ).firstMatch
         XCTAssertTrue(night.waitForExistence(timeout: 5))
+    }
+
+    /// The confirmation is a popover on iOS 26: it has no Cancel button, a tap outside cancels.
+    @MainActor
+    private func dismissPopover(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.45)).tap()
     }
 }
